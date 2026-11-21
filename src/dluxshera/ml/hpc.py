@@ -53,6 +53,7 @@ SUBMITTED_ENV_KEYS = (
     "ML_SOURCE_ARCHIVE_ID",
     "DLUXSHERA_SOURCE_COMMIT",
     "DLUXSHERA_SOURCE_ARCHIVE_ID",
+    "ML_RUNTIME_TELEMETRY",
     # Bounded data-loader smoke test controls consumed by
     # run_study_training.sh.  These must be listed here or the submitted
     # environment silently drops them, because parent-shell ML_* variables are

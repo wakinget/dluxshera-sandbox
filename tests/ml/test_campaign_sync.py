@@ -33,6 +33,7 @@ def test_rsync_command_uses_compact_allowlist_without_delete_or_checkpoints(tmp_
 
     assert command[:3] == ["rsync", "-av", "--prune-empty-dirs"]
     assert "--delete" not in command
+    assert "runtime_telemetry.jsonl" in command
     for artifact in DEFAULT_COMPACT_ARTIFACTS:
         assert artifact in command
     assert "checkpoint_best.pt" not in command

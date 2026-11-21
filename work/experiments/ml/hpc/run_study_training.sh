@@ -91,6 +91,7 @@ copy_compact_outputs() {
     run_manifest.json \
     run_config_resolved.json \
     history.csv \
+    runtime_telemetry.jsonl \
     metrics.json \
     evaluation_predictions.npz \
     checkpoint_best.pt \
@@ -116,6 +117,9 @@ python work/experiments/ml/hpc/preflight_ml_gpu.py \
   "${preflight_args[@]}"
 
 train_args=()
+if [[ "${ML_RUNTIME_TELEMETRY:-0}" == "1" ]]; then
+  train_args+=(--runtime-telemetry)
+fi
 if [[ -n "${ML_PERSIST_DIR:-}" ]]; then
   train_args+=(--copy-final-to "$ML_PERSIST_DIR")
 fi

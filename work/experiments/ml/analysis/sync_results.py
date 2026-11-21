@@ -24,6 +24,7 @@ DEFAULT_COMPACT_ARTIFACTS = (
     "run_manifest.json",
     "run_config_resolved.json",
     "history.csv",
+    "runtime_telemetry.jsonl",
     "metrics.json",
     "evaluation_predictions.npz",
     "source_snapshot.txt",

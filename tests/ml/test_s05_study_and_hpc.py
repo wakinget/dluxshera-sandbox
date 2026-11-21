@@ -372,6 +372,7 @@ def test_submit_helper_dry_run_uses_cli_identity_not_stale_shell(
             "5d397eca9e206180785ce4b0d1593e19878c79b7",
             "--source-archive-id",
             "archive-sha256-test",
+            "--runtime-telemetry",
             "--dry-run",
         ]
     )
@@ -392,6 +393,7 @@ def test_submit_helper_dry_run_uses_cli_identity_not_stale_shell(
         == "5d397eca9e206180785ce4b0d1593e19878c79b7"
     )
     assert payload["environment"]["DLUXSHERA_SOURCE_ARCHIVE_ID"] == "archive-sha256-test"
+    assert payload["environment"]["ML_RUNTIME_TELEMETRY"] == "1"
     assert "--export=ALL" in payload["command"]
     assert payload["missing_required_environment"] == [
         "ML_PREPARED_ROOT",

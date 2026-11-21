@@ -64,6 +64,8 @@ from .pairs import (
     load_pair_manifest,
     write_pair_manifest,
 )
+from .runtime_telemetry import BatchTiming, RuntimeTelemetry
+from .runtime_telemetry import FILENAME as TELEMETRY_FILENAME
 from .scaling import IntensityScaler, fit_intensity_scaler, load_intensity_scaler
 from .splits import SplitRegistry, load_split_registry, split_registry_content_sha256
 from .torch_data import (
@@ -1705,6 +1707,7 @@ def train_pairwise_correction(
     eigenbasis_path: Path | None = None,
     noisy_eval_artifact_path: Path | None = None,
     overwrite: bool = False,
+    runtime_telemetry: bool = False,
 ) -> dict[str, Any]:
     """Run a noninteractive pairwise-correction training job."""
     output_dir = Path(output_dir).resolve()
@@ -2047,7 +2050,38 @@ def train_pairwise_correction(
         flush=True,
     )
     first_batch_reported = False
+    telemetry = None
+    if runtime_telemetry:
+        telemetry = RuntimeTelemetry(
+            output_dir / TELEMETRY_FILENAME,
+            device,
+            metadata={
+                "started_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "start_epoch": start_epoch,
+                "resumed": resume_checkpoint_path is not None,
+                "run_id": config.get("run_id"),
+                "git": run_manifest["git"],
+                **{
+                    key: runtime[key]
+                    for key in (
+                        "hostname", "resolved_device", "torch_version", "torch_cuda_version",
+                        "torch_cuda_device_name", "slurm_job_id", "slurm_cluster_name",
+                        "slurm_job_partition",
+                    )
+                },
+                **{
+                    key: dataloader_runtime[key]
+                    for key in (
+                        "num_workers", "multiprocessing_method",
+                        "effective_training_noise_implementation",
+                        "effective_validation_noise_implementation",
+                    )
+                },
+            },
+        )
     for epoch in range(start_epoch, epochs):
+        batch_timing = BatchTiming() if telemetry is not None and telemetry.writable else None
+        gpu_reset = telemetry.reset_gpu_peaks() if batch_timing is not None else False
         epoch_started = time.perf_counter()
         learning_rate = _optimizer_learning_rate(optimizer)
         model.train()
@@ -2060,7 +2094,11 @@ def train_pairwise_correction(
         running_identity = 0.0
         running_noise_consistency = 0.0
         seen = 0
-        for batch in train_loader:
+        batches = train_loader
+        if batch_timing is not None:
+            train_started = time.perf_counter()
+            batches = batch_timing.iterate(train_loader)
+        for batch in batches:
             if not first_batch_reported:
                 # The six timed-out S12 runs produced no signal between
                 # initialisation and their wall-clock limit.  Report the first
@@ -2120,6 +2158,8 @@ def train_pairwise_correction(
             running_identity += float(identity_loss.detach().cpu()) * batch_n
             running_noise_consistency += float(noise_consistency_loss.detach().cpu()) * batch_n
             seen += batch_n
+        if batch_timing is not None:
+            train_seconds = time.perf_counter() - train_started
         train_loss = running / max(seen, 1)
         train_science_loss = running_science / max(seen, 1)
         train_science_unweighted_loss = running_science_unweighted / max(seen, 1)
@@ -2138,6 +2178,8 @@ def train_pairwise_correction(
             evaluate_kwargs["consistency_config"] = consistency_config
         if nuisance_scale_tensor is not None:
             evaluate_kwargs["nuisance_scale"] = nuisance_scale_tensor
+        if batch_timing is not None:
+            validation_started = time.perf_counter()
         val_metrics, val_predictions = _evaluate(model, val_loader, **evaluate_kwargs)
         val_science_losses = _science_validation_losses(
             val_predictions,
@@ -2157,6 +2199,8 @@ def train_pairwise_correction(
             val_nuisance_loss = float(val_metrics["nuisance"]["overall_rmse"]) ** 2
         val_total_loss = val_science_loss + lambda_nuisance * val_nuisance_loss
         val_loss = val_science_loss
+        if batch_timing is not None:
+            validation_seconds = time.perf_counter() - validation_started
         is_best, should_stop = early_stopping_state.update(
             epoch=epoch,
             metric=val_loss,
@@ -2170,6 +2214,8 @@ def train_pairwise_correction(
         learning_rate_next = _optimizer_learning_rate(optimizer)
         lr_reduced = bool(learning_rate_next < learning_rate)
         epoch_seconds = time.perf_counter() - epoch_started
+        if batch_timing is not None:
+            gpu_peaks = telemetry.gpu_peaks(gpu_reset)
         history.append(
             {
                 "epoch": epoch,
@@ -2230,6 +2276,21 @@ def train_pairwise_correction(
                 {"schema_version": "dluxshera_ml_metrics/2", "validation": val_metrics},
             )
         _write_history(output_dir / "history.csv", history)
+        if batch_timing is not None:
+            telemetry.append(
+                "epoch",
+                epoch=epoch,
+                epoch_seconds=epoch_seconds,
+                train_seconds=train_seconds,
+                train_dataloader_wait_seconds=batch_timing.wait_seconds,
+                first_batch_wait_seconds=batch_timing.first_wait_seconds,
+                train_step_host_seconds=batch_timing.step_seconds,
+                validation_seconds=validation_seconds,
+                train_batches=batch_timing.batches,
+                train_pairs=seen,
+                train_pairs_per_second=seen / train_seconds if train_seconds > 0 else None,
+                **gpu_peaks,
+            )
         print(
             "epoch "
             f"{epoch + 1:03d}/{epochs:03d} "

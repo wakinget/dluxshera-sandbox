@@ -825,3 +825,13 @@ Default S12 uses four safe workers and a 600-second per-batch timeout.
 `sustained_pairs` counts actual pairs, including a partial final batch.
 Local E01 measurements were 41.1 pairs/s with zero workers and 49.4 with four;
 worker count alone does not predict cluster speedup.
+
+## Runtime telemetry
+
+Add `--runtime-telemetry` to `submit_study_run.py` on either site, or set
+`ML_RUNTIME_TELEMETRY=1` for a direct wrapper launch. The default is off.
+The runner writes `runtime_telemetry.jsonl` in `ML_RUN_DIR` and includes it
+in the compact results copied to `ML_PERSIST_DIR`. Local result sync includes
+it by default, and `analysis/summarize_runtime_telemetry.py` reads copied run
+directories or files without needing cluster access. See the
+[runtime telemetry schema and comparison example](../../../../docs/dev/s12_pipeline_performance.md#runtime-telemetry-for-future-allocations).

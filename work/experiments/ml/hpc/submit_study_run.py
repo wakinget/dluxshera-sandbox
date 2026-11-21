@@ -151,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Additional scheduler option, for example a Gattaca2 GPU partition/GRES flag.",
     )
     parser.add_argument("--dry-run", action="store_true", default=False)
+    parser.add_argument("--runtime-telemetry", action="store_true", help="Record per-epoch runtime telemetry.")
     parser.add_argument(
         "--noise-implementation",
         choices=("reference", "batched", "numpy"),
@@ -207,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ML_DEVICE": args.device,
                 "ML_RESUME_CHECKPOINT": _path_arg(args.resume_checkpoint),
                 "ML_OVERWRITE": "1" if args.overwrite else None,
+                "ML_RUNTIME_TELEMETRY": "1" if args.runtime_telemetry else None,
                 "ML_SOURCE_COMMIT": args.source_commit,
                 "DLUXSHERA_SOURCE_COMMIT": args.source_commit,
                 "ML_SOURCE_ARCHIVE_ID": args.source_archive_id,
@@ -372,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         "ML_DEVICE": args.device,
         "ML_RESUME_CHECKPOINT": _path_arg(args.resume_checkpoint),
         "ML_OVERWRITE": "1" if args.overwrite else None,
+        "ML_RUNTIME_TELEMETRY": "1" if args.runtime_telemetry else None,
         "ML_SOURCE_COMMIT": args.source_commit,
         "DLUXSHERA_SOURCE_COMMIT": args.source_commit,
         "ML_SOURCE_ARCHIVE_ID": args.source_archive_id,

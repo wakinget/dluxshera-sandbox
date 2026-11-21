@@ -16,6 +16,7 @@ COMPACT_OUTPUTS = (
     "run_manifest.json",
     "run_config_resolved.json",
     "history.csv",
+    "runtime_telemetry.jsonl",
     "metrics.json",
     "evaluation_predictions.npz",
     "checkpoint_best.pt",
@@ -74,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume-checkpoint", type=Path, default=None)
     parser.add_argument("--copy-final-to", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true", default=False)
+    parser.add_argument("--runtime-telemetry", action="store_true", help="Record per-epoch runtime telemetry.")
     args = parser.parse_args(argv)
 
     study = load_study_prescription(args.study)
@@ -122,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         eigenbasis_path=args.eigenbasis_artifact,
         noisy_eval_artifact_path=args.noisy_eval_artifact,
         overwrite=args.overwrite,
+        runtime_telemetry=args.runtime_telemetry,
     )
     if args.copy_final_to is not None:
         summary["copied_outputs"] = _copy_compact_outputs(Path(summary["output_dir"]), args.copy_final_to)

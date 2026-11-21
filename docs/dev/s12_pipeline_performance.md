@@ -1713,3 +1713,114 @@ strategy mismatch. S10/S11/S12 retain `evaluate_test: false`; S12 YAML
 matches 2e44b68 exactly. Submission environment export was verified for all
 three strategies. The patch is staged for review, with no commit, deployment or
 job submission performed.
+
+## Runtime telemetry for future allocations
+
+Enable telemetry locally by adding `--runtime-telemetry` to
+`work/experiments/ml/train_from_study.py`, or pass `runtime_telemetry=True` to
+`train_pairwise_correction()`. Telemetry defaults to off. On Gattaca2 or TACC,
+add `--runtime-telemetry` to the usual `submit_study_run.py` command.
+For a direct site-wrapper submission, export `ML_RUNTIME_TELEMETRY=1`.
+Omit the flag or use `ML_RUNTIME_TELEMETRY=0` for direct launches to disable it.
+Existing checkpoint resume arguments apply in either mode.
+
+If a remaining S12 allocation moves from
+`f781cb6233fcd043dac06f01e7d091722e91bb15` to a telemetry-enabled revision, record
+the old and new source revisions and the first affected Slurm job in the
+campaign notes. Set `--source-commit` for archived submissions so the new
+segment records its revision. The study and frozen artifacts need no changes.
+
+### File format and recovery
+
+`runtime_telemetry.jsonl` is UTF-8 JSON Lines. Each complete newline-terminated
+record has `schema_version: "dluxshera_ml_runtime_telemetry/1"`, a
+`record_type` and a random `segment_id` generated independently of the training
+RNG. A run directory is the unit of comparison across resumes.
+
+- A `segment` record identifies one invocation. It carries `run_id`,
+  `started_at_utc`, `start_epoch`, `resumed`, existing `git` provenance,
+  `hostname`, `slurm_job_id`, `slurm_cluster_name`, `slurm_job_partition`,
+  `slurm_job_gpus`, `slurm_step_gpus`, `resolved_device`,
+  `torch_version`, `torch_cuda_version`, `torch_cuda_device_name`, `gpu_uuid`,
+  `cuda_visible_devices`, `gpu_capacity_mib`, `gpu_allocation_type`,
+  `num_workers`, `multiprocessing_method`,
+  `effective_training_noise_implementation` and
+  `effective_validation_noise_implementation`. The allocation label uses
+  explicit MIG markers or the known full A100 80 GB capacity range.
+  Ambiguous CUDA allocations report `unknown`. Use the device name,
+  visible capacity and scheduler identifiers to interpret them.
+- An `epoch` record uses the same segment ID and contains the measurements below.
+  Unavailable values are JSON `null`, including CUDA memory on CPU and first
+  batch wait when zero batches were delivered.
+
+| Epoch field | Measurement |
+|---|---|
+| `epoch` | Zero-based epoch in the logical run. |
+| `epoch_seconds` | Existing elapsed epoch duration through early stopping and scheduler updates, before checkpoint and history writes. Matches `history.csv`. |
+| `train_seconds` | Elapsed training loop time from before iterator construction through exhaustion, including iterator shutdown. |
+| `train_dataloader_wait_seconds` | Sum of main-process waits for successful batch deliveries. Can include worker startup, preprocessing, I/O and queue delays. |
+| `first_batch_wait_seconds` | Iterator construction plus wait for the first delivered batch. Included in total DataLoader wait. |
+| `train_step_host_seconds` | Sum of host time from each batch delivery to completion of the training loop body. Includes transfers, optimizer work, existing loss readbacks and the initial batch log when emitted. |
+| `validation_seconds` | Wall time for evaluation and validation loss calculation, including validation data delivery. |
+| `train_batches`, `train_pairs` | Completed batches and actual ordered pairs, including a partial batch when present. An independent second view does not count as another pair. |
+| `train_pairs_per_second` | Derived as `train_pairs / train_seconds`. |
+| `gpu_peak_allocated_mib` | Maximum PyTorch tensor memory allocated during the epoch, including live allocations at epoch start. |
+| `gpu_peak_reserved_mib` | Maximum memory managed by the PyTorch caching allocator during the epoch, including cached blocks. |
+
+Timers use the host's monotonic performance counter. GPU counters are reset
+before the training phase and read after validation and scheduler updates, with
+no added CUDA synchronization. Host step timing includes time blocked on
+existing CUDA operations and does not measure GPU kernel time. Allocated and
+reserved peaks are separate maxima. The visible device capacity comes from
+PyTorch device properties, so a MIG job reports the memory visible to its
+instance. Allocator peaks exclude other processes and memory outside the
+PyTorch allocator. GPU utilization measures device activity over time and is
+not sampled by this telemetry.
+
+A single training process appends and closes each record. Readers can inspect
+the live file and ignore an incomplete final line. The next enabled invocation
+truncates any such fragment before appending. Normal epoch records are appended
+**after** the existing checkpoint and history writes, so an interruption can
+leave a missing measurement for an otherwise completed epoch. The existing
+checkpoint/history consistency check still applies if a job stops between those
+writes. Telemetry append errors warn and disable recording for that invocation.
+The file is flushed on close without a per-record `fsync`. No telemetry is
+needed for resume. Readers use the last complete supported epoch record per
+epoch number within each file, so replayed epochs count once. Segment metadata
+remains available even when a segment has no canonical epoch records.
+
+The HPC runner copies telemetry to `ML_PERSIST_DIR` during final copying and
+its exit trap. A hard kill can bypass the exit trap. The data already written
+remains in the run directory subject to the filesystem's durability. The
+default local result sync includes telemetry without requiring checkpoints.
+
+### Compare imported runs
+
+```sh
+python work/experiments/ml/analysis/summarize_runtime_telemetry.py \
+  path/to/full-a100-run path/to/mig-40gb-run path/to/mig-20gb-run
+```
+
+These illustrative rows describe one MIG segment. The segment row shows only
+the fields needed for this summary.
+
+```jsonl
+{"schema_version":"dluxshera_ml_runtime_telemetry/1","record_type":"segment","segment_id":"example-mig40","start_epoch":8,"slurm_job_id":"1234","torch_cuda_device_name":"NVIDIA A100 MIG 3g.40gb","gpu_allocation_type":"mig","gpu_capacity_mib":40960}
+{"schema_version":"dluxshera_ml_runtime_telemetry/1","record_type":"epoch","segment_id":"example-mig40","epoch":8,"epoch_seconds":560.0,"train_seconds":512.0,"train_dataloader_wait_seconds":256.0,"first_batch_wait_seconds":9.0,"train_step_host_seconds":252.0,"validation_seconds":47.0,"train_batches":512,"train_pairs":16384,"train_pairs_per_second":32.0,"gpu_peak_allocated_mib":640.0,"gpu_peak_reserved_mib":768.0}
+```
+
+The summary for job `1234` has one measured epoch, median and first-epoch
+duration of 560 s, median training throughput of 32 pairs/s, a 0.50 median
+DataLoader wait fraction, and allocated/reserved peaks of 640/768 MiB. The
+later-epoch median is null until later epochs are recorded. The wait fraction
+uses training-loop time as the denominator. Missing legacy telemetry is
+reported as missing. No GPU, Git checkout metadata or training packages are
+needed to run the summary against copied files.
+
+Compare the later-epoch medians and ranges across the full and MIG allocations,
+alongside first-epoch duration, training throughput, wait fraction and memory
+peaks against visible capacity. Host wait can overlap with GPU activity or
+worker prefetching, so it cannot identify the bottleneck by itself. A controlled
+hardware comparison needs matched seeds, training configuration and comparable
+startup and contention conditions. Differences between the existing S12
+pilot and resumed jobs are observational.

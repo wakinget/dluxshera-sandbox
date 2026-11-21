@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import copy
+import json
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +31,62 @@ from dluxshera.ml.training import (
     train_pairwise_correction,
 )
 from tests.ml.test_catalog_splits_pairs import _write_prepared_fixture
+from work.experiments.ml.analysis.summarize_runtime_telemetry import summarize
+
+
+def test_runtime_telemetry_preserves_cpu_training(tmp_path: Path) -> None:
+    prepared, split_path, config = _tiny_training_inputs(tmp_path)
+    config["training"]["epochs"] = 2
+    plain, measured = tmp_path / "plain", tmp_path / "measured"
+    for path, enabled in ((plain, False), (measured, True)):
+        train_pairwise_correction(
+            config=config,
+            prepared_root=prepared,
+            split_registry_path=split_path,
+            output_dir=path,
+            runtime_telemetry=enabled,
+        )
+    assert summarize(plain)["status"] == "missing"
+    records = [
+        json.loads(line)
+        for line in (measured / "runtime_telemetry.jsonl").read_text().splitlines()
+    ]
+    segment, *epochs = records
+    assert segment["resolved_device"] == "cpu"
+    assert segment["gpu_capacity_mib"] is None
+    assert [row["epoch"] for row in epochs] == [0, 1]
+    assert summarize(measured)["measured_epochs"] == 2
+    for row in epochs:
+        assert row["segment_id"] == segment["segment_id"]
+        assert row["train_batches"] == 4
+        assert row["train_pairs"] == 16
+        assert row["gpu_peak_allocated_mib"] is None
+        assert row["gpu_peak_reserved_mib"] is None
+        assert 0 <= row["first_batch_wait_seconds"] <= row["train_dataloader_wait_seconds"]
+        assert row["validation_seconds"] > 0
+        assert row["train_pairs_per_second"] == pytest.approx(16 / row["train_seconds"])
+    histories = []
+    for path in (plain, measured):
+        with (path / "history.csv").open() as handle:
+            rows = list(csv.DictReader(handle))
+        durations = [float(row.pop("epoch_seconds")) for row in rows]
+        histories.append(rows)
+    assert durations == [row["epoch_seconds"] for row in epochs]
+    assert histories[0] == histories[1]
+    assert read_json(plain / "metrics.json") == read_json(measured / "metrics.json")
+    plain_checkpoint = torch.load(plain / "checkpoint_last.pt", weights_only=True)
+    measured_checkpoint = torch.load(measured / "checkpoint_last.pt", weights_only=True)
+    assert plain_checkpoint["training_identity"] == measured_checkpoint["training_identity"]
+    torch.testing.assert_close(
+        plain_checkpoint["model_state_dict"], measured_checkpoint["model_state_dict"],
+        rtol=0, atol=0,
+    )
+    plain_optimizer = plain_checkpoint["optimizer_state_dict"]
+    measured_optimizer = measured_checkpoint["optimizer_state_dict"]
+    assert plain_optimizer["param_groups"] == measured_optimizer["param_groups"]
+    torch.testing.assert_close(
+        plain_optimizer["state"], measured_optimizer["state"], rtol=0, atol=0,
+    )
 
 
 def _fake_evaluate_losses(monkeypatch: pytest.MonkeyPatch, losses: list[float]) -> None:
@@ -375,9 +432,11 @@ def test_training_checkpoint_loads_with_explicit_weights_only_true(
         assert get_unsafe(checkpoint_path) == []
 
 
+@pytest.mark.parametrize("previous_telemetry", [True, False])
 def test_same_run_resume_preserves_history_and_best_when_no_new_best(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    previous_telemetry: bool,
 ) -> None:
     prepared, split_path, config = _tiny_training_inputs(tmp_path)
     run_dir = tmp_path / "run"
@@ -388,6 +447,7 @@ def test_same_run_resume_preserves_history_and_best_when_no_new_best(
         prepared_root=prepared,
         split_registry_path=split_path,
         output_dir=run_dir,
+        runtime_telemetry=previous_telemetry,
     )
     assert _history_epochs(run_dir / "history.csv") == [0, 1]
     metrics_before = read_json(run_dir / "metrics.json")
@@ -398,13 +458,29 @@ def test_same_run_resume_preserves_history_and_best_when_no_new_best(
     resume_config["training"]["epochs"] = 3
     resume_config["resume_checkpoint"] = str(run_dir / "checkpoint_last.pt")
     _fake_evaluate_losses(monkeypatch, [1.1])
+    if previous_telemetry:
+        # A replayed complete record must count once, even beside a torn tail.
+        telemetry_path = run_dir / "runtime_telemetry.jsonl"
+        last_record = telemetry_path.read_bytes().splitlines(keepends=True)[-1]
+        with telemetry_path.open("ab") as handle:
+            handle.write(last_record)
+            handle.write(b'{"schema_version":')
+        assert summarize(run_dir)["ignored_records"] == 1
+        assert summarize(run_dir)["measured_epochs"] == 2
     summary = train_pairwise_correction(
         config=resume_config,
         prepared_root=prepared,
         split_registry_path=split_path,
         output_dir=run_dir,
+        runtime_telemetry=True,
     )
 
+    telemetry = summarize(run_dir)
+    assert telemetry["ignored_records"] == 0
+    assert telemetry["measured_epochs"] == (3 if previous_telemetry else 1)
+    assert [segment["start_epoch"] for segment in telemetry["segments"]] == (
+        [0, 2] if previous_telemetry else [2]
+    )
     assert _history_epochs(run_dir / "history.csv") == [0, 1, 2]
     assert summary["best_epoch"] == 1
     assert summary["best_validation_loss"] == pytest.approx(0.9)
