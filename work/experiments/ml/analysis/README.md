@@ -24,12 +24,12 @@ Generally useful calculations, table shaping, and plotting should be promoted
 into the committed Python helpers in this directory rather than duplicated
 across notebooks.
 
-## Studies and review status (local audit: 2026-11-02)
+## Studies and review status (S12 reconciled 2026-12-04; earlier rows retain prior review dates)
 
 This is the stable ML study landing page. The [campaign notebook](ml_campaign_tracker.ipynb)
 remains the interactive, data-driven tracker. Artifact completeness in that
 notebook does not mean scientific review completion or current cluster status.
-No new Slurm scan was performed; last observed submissions are historical only.
+S12 was reconciled from a finalized, hashed Gattaca2 export and operator-provided Slurm accounting on 2026-12-04; other study rows retain their prior audit dates.
 
 | Study | Local data evidence | Scientific review |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ No new Slurm scan was performed; last observed submissions are historical only.
 | [S09](../s09/README.md) | Verified completed export: 9/9 at the 600-epoch budget, validation only; export byte-identical to the installed import | [Completed V4 radial-capture review](s09/review.md) |
 | [S10](../s10/README.md) | 9/9 complete local runs; archive and inventory verified | [Preliminary review](s10/review.md); remaining checks listed there |
 | [S11](../s11/README.md) | 6/6 complete local runs; archive and inventory verified | [Preliminary review](s11/review.md); remaining checks listed there |
-| [S12](../s12/README.md) | No local import found; live status unverified | No integrated review |
+| [S12](../s12/README.md) | Gattaca2 compact export verified: 6/6 finalized (2 at 600 epochs, 4 early-stopped), 35 data-file hashes validated, frozen validation only | [Completed photon-noise review](s12/review.md), [reconciliation](s12/reconciliation.md) |
 
 ### Canonical locations
 

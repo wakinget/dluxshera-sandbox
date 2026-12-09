@@ -1,5 +1,10 @@
 # S12 V4 Photon-Noise Observation Robustness
 
+## Final production closeout (2026-12-04)
+
+**6/6 scientifically finalized** on Gattaca2; two reached 600 epochs and four ended through prescribed early stopping. The completed compact archive `S12_compact_20261204T181811Z.zip` was SHA256-verified and imported under `Results/hpc_imports/ml/gattaca2/S12/`. Only frozen photon-noisy validation has been evaluated (`evaluate_test: false` in all six runs). See the [scientific review](../analysis/s12/review.md) and [reconciliation](../analysis/s12/reconciliation.md) for matched-seed results, source/continuation provenance, and remaining limitations. The original failed submissions and recovery instructions below are retained as **historical incident documentation**, not current run status.
+
+
 S12 optimization follow-up: [performance review and Gattaca2 CPU qualification](../../../../docs/dev/s12_pipeline_performance.md).
 Two opt-in noise execution strategies are under local validation — `batched`
 (bitwise identical to the reference) and `numpy` (same Poisson model, different
