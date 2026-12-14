@@ -154,8 +154,8 @@ def test_model_overview_tex_has_pairwise_structure_without_conv_towers(tmp_path:
         "384-D",
         "Regression Head",
         "13",
-        "Delta theta",
-        r"\Delta\theta",
+        "Fisher-scaled correction",
+        r"\widehat{\Delta\mathbf{z}}",
     ):
         assert expected in tex
     for omitted in ("Conv 1", "Conv 2", "Conv 3", "Conv 4"):
@@ -243,7 +243,7 @@ def test_model_overview_tracks_comparator_variants(tmp_path: Path) -> None:
 
     concat_tex = concat_result.tex_path.read_text(encoding="utf-8")
     difference_tex = difference_result.tex_path.read_text(encoding="utf-8")
-    assert "concat\\_diff" in concat_tex
+    assert "Concatenation" in concat_tex
     assert "[h_A, h_B, h_B - h_A]" in concat_tex
     assert "384-D" in concat_tex
     assert "Difference" in difference_tex
@@ -286,3 +286,21 @@ def test_render_pairwise_architecture_optional_pdf_compile_smoke(tmp_path: Path)
         assert rendered.pdf_path is not None
         assert rendered.pdf_path.exists()
         assert rendered.pdf_path.stat().st_size > 0
+
+
+@pytest.mark.parametrize("shape", [(1, 160, 160), (1, 128, 96)])
+def test_expanded_architecture_render_is_model_driven_and_repeatable(tmp_path, shape):
+    config = dict(channels=[32, 64, 128, 256], embedding_dim=256,
+                  encoder_hidden_dim=512, head_hidden_dim=512)
+    model = build_pairwise_correction_model(20, config)
+    renders = [render_pairwise_correction_architecture_set(
+        model, input_shape=shape, output_dir=tmp_path / name, compile_pdf=False)
+        for name in ["first", "second"]]
+    for attribute in ["encoder", "overview"]:
+        left, right = [getattr(render, attribute) for render in renders]
+        assert left.tex_path.read_bytes() == right.tex_path.read_bytes()
+        assert left.metadata["encoder_stages"][-1]["output_shape"] == (256, shape[1] // 16, shape[2] // 16)
+        assert left.metadata["flattened_features"] == 4096
+        assert left.metadata["comparator_dim"] == 768
+        assert left.metadata["trainable_parameter_count"] == 3055060
+        assert [layer["output_features"] for layer in left.metadata["regression_head_layers"]] == [512, 20]

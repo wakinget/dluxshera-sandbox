@@ -434,7 +434,7 @@ def _emit_right_banded_box(
         zlabel={{{zlabel}}},
         fill={fill},
         bandfill={bandfill},
-        height={height:.3g},
+        scale=.063, height={height:.3g},
         width={{{width:.3g}}},
         depth={depth:.3g}
         }}
@@ -465,7 +465,7 @@ def _emit_box(
         zlabel={{{zlabel}}},
         fill={fill},
         opacity={opacity:.3g},
-        height={height:.3g},
+        scale=.063, height={height:.3g},
         width={{{width:.3g}}},
         depth={depth:.3g}
         }}
@@ -474,7 +474,7 @@ def _emit_box(
 
 
 def _connection(source: str, target: str) -> str:
-    return rf"\draw [connection] ({source}-east) -- node {{\midarrow}} ({target}-west);" + "\n"
+    return rf"\draw [connection] ({source}-east) -- ({target}-west);" + "\n"
 
 
 def _metadata_comments(desc: PairwiseCorrectionArchitecture, *, view: str) -> str:
@@ -487,7 +487,7 @@ def _metadata_comments(desc: PairwiseCorrectionArchitecture, *, view: str) -> st
             f"% comparator_dim: {desc.comparator_dim}",
             f"% embedding_dim: {desc.embedding_dim}",
             f"% output_dim: {desc.output_dim}",
-            "% output_label: Delta theta",
+            "% output_label: Fisher-scaled correction",
             f"% trainable_parameter_count: {desc.trainable_parameter_count}",
         ]
     )
@@ -496,28 +496,29 @@ def _metadata_comments(desc: PairwiseCorrectionArchitecture, *, view: str) -> st
 def _tex_preamble(desc: PairwiseCorrectionArchitecture, *, view: str) -> list[str]:
     layer_dir = layers_path().replace("\\", "/")
     return [
-        r"\documentclass[border=8pt, multi, tikz]{standalone}",
+        r"\documentclass[border=3pt, multi, tikz]{standalone}",
         r"\usepackage{xcolor}",
         r"\usepackage{import}",
         rf"\subimport{{{layer_dir}/}}{{init}}",
         r"\usetikzlibrary{positioning,3d,fit,calc}",
-        r"\def\ConvColor{rgb:yellow,5;red,2.5;white,5}",
-        r"\def\ConvReluColor{rgb:yellow,5;red,5;white,5}",
-        r"\def\PoolColor{rgb:red,1;black,0.3}",
-        r"\def\FcColor{rgb:blue,5;red,2.5;white,5}",
+        r"\def\ConvColor{blue!24!white}",
+        r"\def\ConvReluColor{blue!40!white}",
+        r"\def\PoolColor{orange!65!white}",
+        r"\def\FcColor{black!24!white}",
         r"\def\SoftmaxColor{rgb:magenta,5;black,7}",
         r"\def\InputColor{rgb:green,2;blue,1;white,8}",
-        r"\def\EmbeddingColor{rgb:cyan,4;blue,2;white,7}",
-        r"\def\CompareColor{rgb:green,5;blue,2;white,6}",
-        r"\def\OutputColor{rgb:magenta,4;red,1;white,6}",
+        r"\def\EmbeddingColor{teal!35!white}",
+        r"\def\CompareColor{orange!40!white}",
+        r"\def\OutputColor{teal!45!white}",
         r"\newcommand{\copymidarrow}{\tikz \draw[-Stealth,line width=0.8mm,draw={rgb:blue,4;red,1;green,1;black,3}] (-0.3,0) -- ++(0.3,0);}",
         _metadata_comments(desc, view=view),
         r"\pagecolor{white}",
         r"\begin{document}",
-        r"\begin{tikzpicture}",
-        r"\tikzstyle{connection}=[ultra thick,every node/.style={sloped,allow upside down},draw=\edgecolor,opacity=0.7]",
-        r"\tikzstyle{shapeLabel}=[align=center,font=\scriptsize,text width=2.6cm]",
-        r"\tikzstyle{opLabel}=[align=center,font=\scriptsize,text width=2.7cm]",
+        r"\sffamily",
+        r"\begin{tikzpicture}[scale=.57]" if view == "shared_encoder_detail" else r"\begin{tikzpicture}",
+        r"\tikzstyle{connection}=[-Stealth,semithick,draw=black!72]",
+        r"\tikzstyle{shapeLabel}=[align=center,font=\footnotesize,inner sep=1pt]",
+        r"\tikzstyle{opLabel}=[align=center,font=\footnotesize,inner sep=1pt]",
     ]
 
 
@@ -534,7 +535,7 @@ def _comparator_visual_title(desc: PairwiseCorrectionArchitecture) -> str:
 
 def _comparator_visual_subtitle(desc: PairwiseCorrectionArchitecture) -> str:
     if desc.comparator == "concat_diff":
-        return r"concat\_diff"
+        return "Concatenation"
     return "pairwise difference"
 
 
@@ -552,38 +553,38 @@ def _plotneuralnet_overview_tex(desc: PairwiseCorrectionArchitecture) -> str:
     comparator_subtitle = _comparator_visual_subtitle(desc)
     lines.extend(
         [
-            r"\tikzstyle{overviewBlock}=[draw,very thick,fill=white,align=center,font=\small,minimum height=1.1cm]",
+            r"\tikzstyle{overviewBlock}=[draw,semithick,fill=white,align=center,font=\small,minimum height=1.1cm]",
             r"\tikzstyle{inputBlock}=[overviewBlock,fill=\InputColor,fill opacity=0.45,text opacity=1,minimum width=2.2cm]",
             r"\tikzstyle{latentBlock}=[overviewBlock,fill=\EmbeddingColor,fill opacity=0.58,text opacity=1,minimum width=1.45cm]",
             r"\tikzstyle{conceptBlock}=[overviewBlock,fill=\CompareColor,fill opacity=0.55,text opacity=1,minimum width=3.5cm]",
             r"\tikzstyle{headBlock}=[overviewBlock,fill=\FcColor,fill opacity=0.55,text opacity=1,minimum width=3.3cm]",
             r"\tikzstyle{outBlock}=[overviewBlock,fill=\OutputColor,fill opacity=0.62,text opacity=1,minimum width=2.7cm]",
-            r"\node[inputBlock] (image_a) at (0,1.65) {Image A\\{\scriptsize " + _shape_label(desc.input_shape) + r"}};",
-            r"\node[inputBlock] (image_b) at (0,-1.65) {Image B\\{\scriptsize " + _shape_label(desc.input_shape) + r"}};",
-            r"\node[draw,very thick,fill=\ConvColor,fill opacity=0.35,text opacity=1,align=center,font=\small,minimum width=5.2cm,minimum height=4.4cm] (encoder) at (5.0,0) "
-            + rf"{{\textbf{{Shared CNN Encoder $E$}}\\same weights\\[3pt]{{\scriptsize {_shape_label((c, h, w))} $\rightarrow$ {desc.embedding_dim}-D embedding}}\\{{\scriptsize {conv_count} convolution stages + projection}}}};",
-            r"\node[latentBlock] (ha) at (10.0,1.65) {$h_A$\\{\scriptsize " + str(desc.embedding_dim) + r"-D}};",
-            r"\node[latentBlock] (hb) at (10.0,-1.65) {$h_B$\\{\scriptsize " + str(desc.embedding_dim) + r"-D}};",
+            r"\node[inputBlock] (image_a) at (0,1.65) {Image A\\{\footnotesize " + _shape_label(desc.input_shape) + r"}};",
+            r"\node[inputBlock] (image_b) at (0,-1.65) {Image B\\{\footnotesize " + _shape_label(desc.input_shape) + r"}};",
+            r"\node[draw,semithick,fill=\ConvColor,fill opacity=0.35,text opacity=1,align=center,font=\small,minimum width=5.2cm,minimum height=4.4cm] (encoder) at (5.0,0) "
+            + rf"{{\textbf{{Shared CNN Encoder $E$}}\\same weights\\[3pt]{{\footnotesize {_shape_label((c, h, w))} $\rightarrow$ {desc.embedding_dim}-D embedding}}\\{{\footnotesize {conv_count} convolution stages + projection}}}};",
+            r"\node[latentBlock] (ha) at (10.0,1.65) {$h_A$\\{\footnotesize " + str(desc.embedding_dim) + r"-D}};",
+            r"\node[latentBlock] (hb) at (10.0,-1.65) {$h_B$\\{\footnotesize " + str(desc.embedding_dim) + r"-D}};",
             r"\node[conceptBlock] (comparator) at (14.1,0) "
-            + rf"{{\textbf{{{comparator_title}}}\\{{\scriptsize {comparator_subtitle}}}\\[2pt]{{\scriptsize ${{{desc.comparator_expression}}}$}}\\{{\scriptsize {desc.comparator_dim}-D}}}};",
-            r"\node[headBlock] (head) at (14.1,-3.65) {\textbf{Regression Head}\\{\scriptsize "
+            + rf"{{\textbf{{{comparator_title}}}\\{{\footnotesize {comparator_subtitle}}}\\[2pt]{{\footnotesize ${{{desc.comparator_expression}}}$}}\\{{\footnotesize {desc.comparator_dim}-D}}}};",
+            r"\node[headBlock] (head) at (14.1,-3.65) {\textbf{Regression Head}\\{\footnotesize "
             + _head_dimension_chain(desc)
             + r"}};",
-            r"\node[outBlock] (output) at (14.1,-6.3) {\textbf{$\Delta\theta$}\\{\scriptsize science correction}\\{\scriptsize "
+            r"\node[outBlock] (output) at (8.7,-3.65) {\textbf{$\widehat{\Delta\mathbf{z}}$}\\{\footnotesize Fisher-scaled science correction}\\{\footnotesize "
             + str(desc.output_dim)
             + r" parameters}};",
-            r"\coordinate (encoder_a_west) at ($(encoder.west)+(0,1.35)$);",
-            r"\coordinate (encoder_b_west) at ($(encoder.west)+(0,-1.35)$);",
-            r"\coordinate (encoder_a_east) at ($(encoder.east)+(0,1.35)$);",
-            r"\coordinate (encoder_b_east) at ($(encoder.east)+(0,-1.35)$);",
-            r"\draw[connection] (image_a.east) -- node {\midarrow} (encoder_a_west);",
-            r"\draw[connection] (image_b.east) -- node {\midarrow} (encoder_b_west);",
-            r"\draw[connection] (encoder_a_east) -- node {\midarrow} (ha.west);",
-            r"\draw[connection] (encoder_b_east) -- node {\midarrow} (hb.west);",
-            r"\draw[connection] (ha.east) -- node {\midarrow} (comparator.west);",
-            r"\draw[connection] (hb.east) -- node {\midarrow} (comparator.west);",
-            r"\draw[connection] (comparator.south) -- node {\midarrow} (head.north);",
-            r"\draw[connection] (head.south) -- node {\midarrow} (output.north);",
+            r"\coordinate (encoder_a_west) at ($(encoder.west)+(0,1.65)$);",
+            r"\coordinate (encoder_b_west) at ($(encoder.west)+(0,-1.65)$);",
+            r"\coordinate (encoder_a_east) at ($(encoder.east)+(0,1.65)$);",
+            r"\coordinate (encoder_b_east) at ($(encoder.east)+(0,-1.65)$);",
+            r"\draw[connection] (image_a.east) -- (encoder_a_west);",
+            r"\draw[connection] (image_b.east) -- (encoder_b_west);",
+            r"\draw[connection] (encoder_a_east) -- (ha.west);",
+            r"\draw[connection] (encoder_b_east) -- (hb.west);",
+            r"\draw[connection] (ha.east) -- (comparator.west);",
+            r"\draw[connection] (hb.east) -- (comparator.west);",
+            r"\draw[connection] (comparator.south) -- (head.north);",
+            r"\draw[connection] (head.west) -- (output.east);",
         ]
     )
     return _finish_tex(lines)
@@ -604,11 +605,11 @@ def _conv_operation_label(stage: ConvStageDescription, *, index: int) -> str:
 
 
 def _tensor_node(name: str, label: str) -> str:
-    return rf"\node[shapeLabel] at ($({name}-north)+(0,1.15,0)$) {{{label}}};"
+    return rf"\node[shapeLabel] at ({name}-west |- 0,3.65) {{{label}}};"
 
 
 def _operation_node(name: str, label: str) -> str:
-    return rf"\node[opLabel] at ($({name}-south)+(0,-1.35,0)$) {{{label}}};"
+    return rf"\node[opLabel] at ({name}-west |- 0,-3.85) {{{label}}};"
 
 
 def _plotneuralnet_encoder_detail_tex(desc: PairwiseCorrectionArchitecture) -> str:
@@ -626,8 +627,8 @@ def _plotneuralnet_encoder_detail_tex(desc: PairwiseCorrectionArchitecture) -> s
         spatial_values=spatial_values,
         channel_values=channel_values,
     )
-    x_positions = [0.0, 4.0, 7.9, 11.8, 15.8, 20.5, 24.0, 27.0, 29.8]
-    lines.append(r"\node[align=center,font=\small] at (14.7,6.45) {\textbf{Shared CNN Encoder $E$} \quad same weights for Image A and Image B};")
+    x_positions = [3.7 * i for i in range(len(desc.encoder_stages) + 5)]
+    lines.append(r"\node[align=center,font=\small] at (14.8,5.25) {\textbf{Shared CNN Encoder $E$} \quad same weights for Image A and Image B};")
     lines.append(
         _emit_box(
             name="input",
@@ -687,7 +688,7 @@ def _plotneuralnet_encoder_detail_tex(desc: PairwiseCorrectionArchitecture) -> s
         _emit_box(
             name="pool",
             offset="(0,0,0)",
-            to=f"({x_positions[5]:.3g},0,0)",
+            to=f"({x_positions[-4]:.3g},0,0)",
             width=pool_width,
             height=pool_height,
             depth=pool_depth,
@@ -707,7 +708,7 @@ def _plotneuralnet_encoder_detail_tex(desc: PairwiseCorrectionArchitecture) -> s
         _emit_box(
             name="flatten",
             offset="(0,0,0)",
-            to=f"({x_positions[6]:.3g},0,0)",
+            to=f"({x_positions[-3]:.3g},0,0)",
             width=0.9,
             height=flatten_size,
             depth=flatten_size,
@@ -728,7 +729,7 @@ def _plotneuralnet_encoder_detail_tex(desc: PairwiseCorrectionArchitecture) -> s
         _emit_box(
             name="fc",
             offset="(0,0,0)",
-            to=f"({x_positions[7]:.3g},0,0)",
+            to=f"({x_positions[-2]:.3g},0,0)",
             width=1.05,
             height=fc_size,
             depth=fc_size,
@@ -748,7 +749,7 @@ def _plotneuralnet_encoder_detail_tex(desc: PairwiseCorrectionArchitecture) -> s
         _emit_box(
             name="embedding",
             offset="(0,0,0)",
-            to=f"({x_positions[8]:.3g},0,0)",
+            to=f"({x_positions[-1]:.3g},0,0)",
             width=1.0,
             height=embedding_size,
             depth=embedding_size,
@@ -902,7 +903,7 @@ def render_pairwise_correction_model_overview(
 
     This view intentionally omits convolution internals and emphasizes the
     Siamese/pairwise topology: two images, one shared encoder, embeddings,
-    comparator, regression head, and physical correction output.
+    comparator, regression head, and Fisher-scaled correction output.
     """
     desc = _coerce_pairwise_architecture(
         description_or_model,

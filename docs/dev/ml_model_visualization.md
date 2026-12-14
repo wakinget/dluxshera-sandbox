@@ -96,7 +96,7 @@ Use the model overview when reasoning about:
 - prediction head.
 
 This view hides individual convolution stages so the two images, single shared
-encoder, embeddings, comparator, regression head, and `Delta theta` output are
+encoder, embeddings, comparator, regression head, and Fisher-scaled output $\widehat{\Delta\mathbf{z}}$ are
 readable at notebook or presentation width.
 
 ### Encoder detail
