@@ -87,3 +87,5 @@ python work/experiments/ml/analysis/s12/analyze_s12.py \
 ```
 
 Key local tables: `runs.csv`, `experiment_summary.csv`, `matched_seed_deltas.csv`, `distance_bin_comparison.csv`, `parameter_comparison.csv`, `mirror_correlation_comparison.csv`, `runtime_segments.csv`. Figures: `s12_validation_convergence.png`, `s12_global_rmse_by_seed.png`, `s12_separation_rmse_by_seed.png`, `s12_distance_bin_rmse.png`, `s12_optical_zernike_rmse.png`, `s12_mirror_residual_correlations.png`, and `s12_epoch_runtime.png`. All are generated under `Results/ml_analysis/S12/derived/` and remain out of version control.
+
+The [scientific follow-up](scientific_followup.md) verifies that the six weakest nominal fixed-registration Fisher modes contain 98.01–98.68% of frozen noisy-validation residual energy across the six selected models. Intermediate modes dominate physical separation MSE.
