@@ -1,0 +1,9 @@
+process,timescale,available_evidence,status,consequence
+Photon and read noise,Frame,ADORA expected/render noise and C05 independent compound draws,Conditional statistical model demonstrated,Can accumulate independent likelihoods with shared parameters handled once
+Registration,Frame and subblock,Truth-conditional production plus recovered-registration smoke and temporal_registration_comparison,Partial recovery demonstration,Pointing histories affect local nuisance and calibration coupling
+Shared optical detector and source state,Within window,ADORA current Schur and prior-whitened updates,Implemented and replicated synthetically,Window posterior includes one window and its regularization
+Slow state,Across windows and within visit,Historical reference mean updates; cumulative M2 fixture and four-state stochastic-score tools,Prototype information accumulation,Missing full duration calibrated recovered-registration coverage
+Detector maps and low-order/HO residuals,Within visit,Fixed maps with filtered trajectory and matched smear,Static mismatch demonstrated,Independence across frames is unsupported
+Calibration maps and optical/thermal residuals,Across visits and calibration blocks,Proposal term-specific effective counts and planned single-star nods,Engineering assumption; no dated timeline or residual kernel recovered,Margin sensitive to reduced Neff or persistent residuals
+Stellar and field noise,Mission,Proposal stellar jitter simulation and separate photocenter/spectrum/background effective counts,Published modeling premise; simulation inputs unavailable,Projection through science orbital basis and cadence needed
+Mission-long residual,Mission,C01 independent plus common and exponential and block covariance,Mission sensitivity scenarios,Constant unknown offset may be absorbed by intercept; structured residuals can project onto orbital model

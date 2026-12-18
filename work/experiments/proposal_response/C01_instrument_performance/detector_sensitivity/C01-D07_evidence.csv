@@ -1,0 +1,16 @@
+evidence,configuration,result,method,scope_or_gap
+Matched historical reference,July 0.3 nm group,10.45 µas RMSE,Historical numerical retrieval,Includes noise and inference behavior
+Position-only historical,March legacy and July 0.001 pixel,9.07 and 14.28 µas RMSE,Historical numerical retrieval,March uses 100 independent maps and July varies observation draws
+Gain-only historical,March legacy 0.001 fractional gain,10.87 µas RMSE,Historical numerical retrieval,Scalar gains on a static image
+Joint historical,July 0.001 pixel and 0.001 gain,+108.72/+128.39 µas mean and 109.23/131.56 µas RMSE,Historical numerical retrieval,Three draws per low-order regime and runtime calibration maps unavailable
+Matched modern A4,Alpha Cen 1800 s equivalent,1.945 µas Fisher sigma,Matched numerical information,Independent exposures and fixed deterministic optical state
+Position modern,64 white maps at 0.0007/0.001 pixel per axis,6.31/9.02 µas bias RMS,Local numerical sensitivity,Static A4 and unresolved geometry amplitude convention
+Gain modern,64 white maps at 0.001/0.002 fractional gain,11.59/23.18 µas bias RMS,Local numerical sensitivity,Scalar gain with unknown flight residual statistics
+Joint modern,64 white map pairs at 0.001/0.001,15.14 µas RMS and 0.0097 µas interaction RMS,Local numerical sensitivity,41.96 µas max among tested maps
+July bridge diagnostic,Legacy dry-run runtime crop and template WFE,+16.52 µas nominal detector-only and +25.27 µas with representative common and residual high-order WFE,Local numerical sensitivity,Raw dry-run hashes reproduce and July runtime maps remain unavailable
+Nonlinear cross-check,Eight noiseless static A4 runs,8/8 converged and maximum local disagreement 0.051 µas,Numerical retrieval,Static initialization-specific Fisher metric
+Pointing diversity,64 fixed maps at 14 locations,15.14 fixed to 7.44–7.92 µas wider-pattern combined RMS,Covariance propagation and local shared-state fit,Four illustrative slots with equal incident budget and unknown mission covariance
+Equal RMS spatial structure,32 map pairs per synthetic class,12.85 white to 67.96 µas combined for 4-pixel smoothing,Local numerical sensitivity,Illustrates dependence on spatial spectrum with no flight map calibration
+Proposal CBE and allocation,Geometry 0.0007/0.001 pixel and flat 0.1/0.2% RMS,0.98 and 2.08 µas CBE visit entries,Engineering assumption,Per-axis geometry convention and upstream visit calculation unavailable
+Fringe measurement,GSENS2020 100×100 region with two epochs,Approximately 0.001 pixel,Proposal-reported experimental component characterization,Flight-candidate maps and joint residual covariance unavailable
+Flight closure,HWK4123 with flight-like calibration and estimation,No verified physical end-to-end result recovered,External evidence gap,Requires measured calibration residuals and astrometric verification
