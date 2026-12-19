@@ -329,6 +329,281 @@ write_split_registry(Path("split_registry.json"), split_registry)
 split_registry = load_split_registry(Path("split_registry.json"), catalog=catalog)
 ```
 
+## Photon noise
+
+``apply_photon_noise`` adds exact Poisson (photon) noise to any NumPy array of
+expected counts.  It works directly on your own arrays; it does not need a
+catalog, a pair sampler, PyTorch, or any of our training code.
+
+```python
+from dluxshera.ml import apply_photon_noise
+
+noisy = apply_photon_noise(image, seed=42)
+```
+
+### Units and assumptions
+
+- Stored images are **expected detected electron counts** per pixel, using the
+  unity ``1 DN = 1 electron`` convention.  Total detected photons, exposure
+  time, collecting area, throughput and quantum efficiency are already folded
+  into the pixel values (``source.log_flux_total`` is
+  ``log10(detected photons)`` over the modeled exposure).  So you do not
+  supply exposure time or QE again for nominal photon noise.
+- The output is one independent Poisson realization in the same count units,
+  as ``float32`` with the input shape.  Zero stays exactly zero.
+- Check on the local V3 nominal dataset (400 strided samples): image sums are
+  0.66 to 0.87 of ``10**log_flux_total``, and ``log10(sum)`` rises with
+  ``log_flux_total`` with slope 1.001.  The shortfall is consistent with the
+  finite 160x160 detector field of view and PSF light falling outside it, but
+  we did not independently establish that this is the complete explanation.
+  No negative or nonfinite pixels were found (range 1.0 to 1.2e4).  This is a
+  consistency check, not an absolute photometric calibration.
+- Photon noise only: no Gaussian bright-image approximation, read noise, dark
+  current or gain.  For detector effects use ``NoiseConfig`` with
+  ``apply_pair_noise``, which is a separate, more general configuration.
+
+### Apply noise before normalization and differencing
+
+Poisson noise depends on the absolute count level, so apply it to the original
+count-space images and only then normalize and difference:
+
+```python
+noisy_b = apply_photon_noise(image_b, seed=1)       # observation noisy (scale: your constant)
+difference = noisy_b / scale - image_a / scale      # your own preprocessing
+```
+
+Signed difference images are not valid Poisson means.  Nonnegative normalized
+intensities are mathematically valid Poisson means, but they generally
+correspond to the wrong physical photon budget (values near 0 to 1 are treated
+as about one photon) unless you first restore the count scale; see the
+normalized example below.  Negative values raise an error by default
+(``negative_policy="clip"`` clips them to zero, but that is rarely
+scientifically meaningful for a difference image).  Nothing here detects or
+rescales normalized input automatically.
+
+### Examples
+
+The snippets below share this setup.  ``image_a`` and ``image_b`` are 2-D
+count-space arrays (for example read from ``catalog.image_reader()`` as above),
+``batch`` stacks them along a new first axis, and ``scale`` and ``count_scale``
+are your own normalization constants.
+
+```python
+import numpy as np
+from dluxshera.ml import apply_photon_noise
+
+rng = np.random.default_rng(2024)          # caller-owned generator
+image = image_b
+batch = np.stack([image_a, image_b])        # shape (N, H, W)
+scale = count_scale = float(image_b.max())  # example normalization constant
+normalized = image_b / count_scale
+```
+
+Keep a synthetic reference noiseless, noise only the observation:
+
+```python
+rng = np.random.default_rng(2024)
+noisy_obs = apply_photon_noise(image_b, rng=rng)
+difference = noisy_obs - image_a
+```
+
+Independent noise on both images (one generator, successive calls):
+
+```python
+noisy_a = apply_photon_noise(image_a, rng=rng)
+noisy_b = apply_photon_noise(image_b, rng=rng)
+```
+
+A batch with shape ``(N, H, W)``; every element gets an independent draw:
+
+```python
+noisy_batch = apply_photon_noise(batch, rng=rng)
+```
+
+Vary the photon budget by scaling the input explicitly:
+
+```python
+noisy_10x = apply_photon_noise(image * 10.0, rng=rng)   # 10x more photons
+noisy_01x = apply_photon_noise(image * 0.1, rng=rng)    # 10x fewer photons
+```
+
+This models a different detected-photon budget only if everything else is
+unchanged.  It is not a full exposure-time change if other effects depend on
+exposure (dark current, read-noise averaging, pointing or wavefront drift).
+
+If you only have normalized images but know the count scale ``count_scale``
+that was divided out (for example a global max), restore it first:
+
+```python
+noisy = apply_photon_noise(normalized * count_scale, rng=rng) / count_scale
+```
+
+This differs physically from ``apply_photon_noise(normalized, ...)``, which
+would treat values near 0 to 1 as counts and produce mostly 0 or 1.  Per-image
+normalization discards the count scale, and then you must supply a count
+budget yourself.
+
+Process a large dataset lazily, one image at a time:
+
+```python
+rng = np.random.default_rng(7)
+with catalog.image_reader(cache_size=4) as reader:
+    for row in rows:
+        clean = reader[int(catalog.array_indices[row])]
+        noisy = apply_photon_noise(clean, rng=rng)
+        ...  # normalize, difference, and feed your classifier
+```
+
+### Reproducibility
+
+- ``seed=`` and ``rng=`` are mutually exclusive.  Pass a caller-owned
+  ``numpy.random.Generator`` for repeated sampling, since a fixed ``seed``
+  applied to many images gives each the same noise pattern if the expected
+  counts match.
+- Results depend on the NumPy version and on the order of calls that share a
+  generator.  Record both with your results.  Values are not bitwise
+  comparable to our JAX reference noise stream, although the distribution is
+  the same.
+
+### Performance and large datasets
+
+Lazy access keeps memory bounded, but it does not remove storage I/O or the
+cost of drawing a Poisson sample for every pixel.  Both are paid again every
+epoch if you add fresh noise during training.  Whether either matters depends
+on your image size, storage, classifier speed and worker setup, so measure
+before assuming a bottleneck.
+
+**Prefer the standalone NumPy interface for CPU-side preprocessing.**
+``apply_photon_noise`` draws with NumPy only.  Our JAX-based noise path adds
+per-call dispatch and compilation, and in our own training experiments the
+NumPy sampler was the faster way to produce the same noise distribution.
+Importing ``dluxshera`` still initializes JAX (through dLux), so this removes
+JAX from the sampling step but not from the import, and it does not guarantee
+any particular end-to-end speedup.
+
+**Process bounded batches.**  Read a manageable chunk, add noise, hand it to
+your pipeline, and discard it.  A stacked call such as
+``apply_photon_noise(batch, rng=rng)`` reduces Python overhead, but the
+sampling cost is still per pixel, so it is not a large saving by itself.  Pick
+a chunk size that fits comfortably in memory and measure it.
+
+```python
+import numpy as np
+from dluxshera.ml import apply_photon_noise
+
+rng = np.random.default_rng(7)
+chunk = 32
+with catalog.image_reader(cache_size=4) as reader:
+    for start in range(0, len(rows), chunk):
+        batch_rows = rows[start:start + chunk]
+        clean = np.stack([reader[int(catalog.array_indices[int(r)])] for r in batch_rows])
+        noisy = apply_photon_noise(clean, rng=rng)
+        ...  # normalize, difference, feed your classifier
+```
+
+**Benchmark before a full run.**  Time reading and sampling separately, then
+together, on a few dozen representative samples.  This is a preprocessing
+benchmark, not a training benchmark: it excludes your model, GPU transfer and
+loader overhead.
+
+```python
+import time
+import numpy as np
+from dluxshera.ml import apply_photon_noise
+
+rng = np.random.default_rng(0)
+sample = np.random.default_rng(1).choice(catalog.sample_count, size=64, replace=False)
+indices = [int(catalog.array_indices[int(r)]) for r in sample]
+
+with catalog.image_reader(cache_size=4) as reader:
+    t0 = time.perf_counter()
+    clean = [reader[i] for i in indices]
+    t_read = time.perf_counter() - t0                       # storage I/O + copy
+
+t0 = time.perf_counter()
+noisy = [apply_photon_noise(img, rng=rng) for img in clean]
+t_noise = time.perf_counter() - t0                          # sampling, data in memory
+
+with catalog.image_reader(cache_size=4) as reader:
+    t0 = time.perf_counter()
+    for i in indices:
+        apply_photon_noise(reader[i], rng=rng)
+    t_both = time.perf_counter() - t0                       # combined
+
+n = len(indices)
+print(f"read {n/t_read:.0f}, noise {n/t_noise:.0f}, combined {n/t_both:.0f} images/s")
+```
+
+For scale, on one Apple M5 Max laptop with warm file caches, 160x160 ``float32``
+images from the V3 nominal dataset gave roughly 1,400 images/s reading, 1,000
+images/s sampling and 400 images/s combined for random samples.  Treat these as
+an order-of-magnitude illustration for one machine, not a prediction: networked
+or cold storage can be much slower, and a repeated first run can be dominated
+by file-cache warming.
+
+Measure I/O separately from sampling when diagnosing slow preprocessing.
+Reads are memory-mapped one shard at a time with a small least-recently-used
+cache (``cache_size``).  Random sample order over many shards defeats that
+cache, so on slow or network-mounted storage consider reading samples sorted by
+``array_index`` within a chunk, or a larger ``cache_size`` if memory permits.
+We have not characterized these effects on your storage.
+
+**Dynamic versus precomputed noise.**
+
+| Approach | Compute | Storage | Reproducibility | Noise diversity |
+|---|---|---|---|---|
+| Dynamic: new noise every epoch | Sampling every epoch | None extra | Needs a recorded seed scheme | Highest |
+| One fixed noisy dataset | Once | One extra copy | Exact once saved | One realization per sample |
+| A small pool of K realizations per sample | Once, K times | K extra copies | Exact once saved | Limited to K |
+
+Start with dynamic NumPy augmentation for noise-aware training, and consider
+precomputation only if sampling is a measured bottleneck.  For evaluation-only
+experiments, a fixed noisy realization is usually sufficient and gives every
+model you compare identical inputs.  Save it with the seed and software
+versions.  (In our own training experiments we kept a frozen noisy validation
+set for model selection while training on fresh noise.)
+
+**Multiple data-loader workers.**
+- Benchmark worker counts.  In our local tests with JAX-backed noise, going from
+  4 to 8 workers did not help, and more workers is not automatically faster.
+- Do not give each worker a copy of the dataset.  Pass the catalog and indices,
+  and open the image reader inside the worker.  A memory-mapped shard pickles
+  by value, so sending an open reader to ``spawn`` or ``forkserver`` workers
+  copies shard data.
+- Never share one generator across processes: forked workers start with
+  identical copies of its state and would produce the same noise.  Derive an
+  independent stream per item, so results do not depend on worker count or
+  batch order:
+
+```python
+def item_rng(base_seed, epoch, item_index):
+    return np.random.default_rng([base_seed, epoch, item_index])
+
+noisy = apply_photon_noise(clean, rng=item_rng(base_seed=7, epoch=3, item_index=row))
+```
+
+  Use ``torch.utils.data.get_worker_info()`` plus your own seed scheme if you
+  prefer per-worker generators, and note that results then depend on how items
+  are assigned to workers.
+- With ``torch`` workers, the ``spawn`` and ``forkserver`` start methods are
+  safer than ``fork`` for processes that have already imported JAX; JAX may
+  deadlock in a forked child.  Our own multi-worker deadlock appeared only at
+  production image sizes, not in tiny test images, so test workers at your real
+  resolution.  If you choose ``forkserver``, do not preload ``__main__`` if it
+  imports ``dluxshera`` at module level.
+- Record the base seed, epoch scheme, sampling convention, worker count and
+  NumPy version with your results.
+
+**Where this guidance comes from.**  These points come from our own photon-noise
+training experiments (S12).  We measured sampling, loading and worker behavior
+on fixtures and on local data, and found that a per-pixel JAX sampler plus data
+loading was far slower than we needed.  Many of those costs were specific to
+our JAX-based path and our pair-sampling infrastructure and may not appear in
+your pipeline.  Small-fixture speedups we measured do not carry over to full
+training throughput; do not extrapolate them.  In a full run, GPU starvation by
+CPU preprocessing is the thing to watch: if GPU utilization is low while CPU is
+busy, preprocessing is the bottleneck.
+
 ## Optional PyTorch integration
 
 The tutorial above does not require PyTorch.  If you want the repository to feed
