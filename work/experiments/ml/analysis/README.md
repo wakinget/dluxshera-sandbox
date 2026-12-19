@@ -432,3 +432,5 @@ Module ownership: `sync_results.py` imports and records source identity;
 `ml_campaign_tracker.ipynb` explores the shared tables; per-study reviews carry
 scientific interpretation. `work/experiments/ml/sXX/` remains the prescription;
 `Results/ml_eigenmodes/` remains the original optical sensitivity store.
+
+For the combined classifier, Fisher and regression manuscript suite, use [the rendering guide](paper_figures_readme.md) and [figure inventory and captions](manuscript_figure_plan.md).

@@ -1,0 +1,6 @@
+model,exact,exact_sd,recall,recall_sd
+Handcrafted,0.631,0.004,0.808,0.003
+Plain CNN,0.687,0.007,0.841,0.005
+Attention,0.643,0.040,0.811,0.020
+Contrastive,0.472,0.002,0.722,0.006
+Contrastive + amplitude,0.467,0.023,0.711,0.013

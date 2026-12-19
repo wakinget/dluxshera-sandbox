@@ -304,3 +304,25 @@ def test_expanded_architecture_render_is_model_driven_and_repeatable(tmp_path, s
         assert left.metadata["comparator_dim"] == 768
         assert left.metadata["trainable_parameter_count"] == 3055060
         assert [layer["output_features"] for layer in left.metadata["regression_head_layers"]] == [512, 20]
+
+
+def test_classifier_overview_without_tex(tmp_path):
+    from dluxshera.ml.visualization import render_classifier_overview
+
+    result = render_classifier_overview(tmp_path, compile_pdf=False)
+    assert result.pdf_path is None
+    assert result.metadata["baseline"]["stage_shapes"][-1] == [128, 10, 10]
+    assert result.metadata["contrastive"]["stage_shapes"][-1] == [128, 20, 20]
+    assert result.metadata["contrastive"]["classifier"] == [64, 128, 20]
+    source = result.tex_path.read_text()
+    assert source.count("Contrastive loss (training)") == 1
+    assert "amplitude" not in source
+    assert render_classifier_overview(tmp_path, compile_pdf=False).tex_path.read_text() == source
+
+
+def test_classifier_optional_pdf_smoke(tmp_path):
+    from dluxshera.ml.visualization import render_classifier_overview, resolve_pdflatex
+
+    if resolve_pdflatex() is None:
+        pytest.skip("pdflatex is not installed")
+    assert render_classifier_overview(tmp_path).pdf_path.read_bytes().startswith(b"%PDF")

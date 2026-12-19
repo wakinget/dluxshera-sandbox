@@ -177,3 +177,5 @@ Possible future work, without changing the current renderer contract, includes:
 - fixed physics/Fisher feature branches;
 - latent or memory token architectures;
 - alternative rendering backends.
+
+The manuscript CLI also renders the historical difference-image classifier and its attention/contrastive variant through `render_classifier_overview`. Source-only generation and notebook provenance are documented in [the manuscript rendering guide](../../work/experiments/ml/analysis/paper_figures_readme.md).

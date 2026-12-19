@@ -493,7 +493,7 @@ def _metadata_comments(desc: PairwiseCorrectionArchitecture, *, view: str) -> st
     )
 
 
-def _tex_preamble(desc: PairwiseCorrectionArchitecture, *, view: str) -> list[str]:
+def _tex_preamble(desc: PairwiseCorrectionArchitecture | None, *, view: str) -> list[str]:
     layer_dir = layers_path().replace("\\", "/")
     return [
         r"\documentclass[border=3pt, multi, tikz]{standalone}",
@@ -511,7 +511,7 @@ def _tex_preamble(desc: PairwiseCorrectionArchitecture, *, view: str) -> list[st
         r"\def\CompareColor{orange!40!white}",
         r"\def\OutputColor{teal!45!white}",
         r"\newcommand{\copymidarrow}{\tikz \draw[-Stealth,line width=0.8mm,draw={rgb:blue,4;red,1;green,1;black,3}] (-0.3,0) -- ++(0.3,0);}",
-        _metadata_comments(desc, view=view),
+        _metadata_comments(desc, view=view) if desc else f"% {view}",
         r"\pagecolor{white}",
         r"\begin{document}",
         r"\sffamily",
@@ -1038,3 +1038,55 @@ def render_pairwise_correction_architecture(
         compile_pdf=compile_pdf,
         cleanup_aux=cleanup_aux,
     )
+
+
+def render_classifier_overview(output_dir: Path | str, *, compile_pdf: bool = True) -> ArchitectureRenderResult:
+    """Render the archived PairGridCNN and clean DifferenceAttentionContrastiveCNN."""
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    tex = out / "classifier_overview.tex"
+    metadata = tex.with_suffix(".json")
+    lines = _tex_preamble(None, view="classifier_overview")
+    variants = {}
+    for advanced, title, y in [(False, "A   Global average pooling", 0),
+                               (True, "B   Attention and contrastive training", -4)]:
+        variant = "contrastive" if advanced else "baseline"
+        strides = [2, 2, 2, 1 if advanced else 2]
+        spatial = 160
+        shapes = []
+        lines.append(rf"\node[anchor=west,font=\bfseries] at (-1,{y+1.45}) {{{title}}};")
+        lines.append(_emit_box(name=f"{variant}input", offset="(0,0,0)", to=f"(-2,{y},0)",
+                               width=1, height=8, depth=8, caption="", fill=r"\InputColor"))
+        lines.append(rf"\node[shapeLabel] at (-2,{y-1.1}) {{Unit-norm $\Delta I$\\$1\times160^2$}};")
+        for i, (channels, kernel, stride) in enumerate(zip([16,32,64,128], [5,5,3,3], strides)):
+            spatial = _conv2d_output_size(spatial, kernel, stride, kernel//2, 1)
+            shapes.append([channels, spatial, spatial])
+            name = f"{variant}{i}"
+            lines.append(_emit_right_banded_box(name=name, offset="(0,0,0)", to=f"({2*i},{y},0)",
+                width=2, height=7-i, depth=7-i, xlabel="", zlabel="", caption=""))
+            lines.append(rf"\node[shapeLabel] at ({2*i+.15},{y-1.1}) "
+                         rf"{{${channels}\!\times\!{spatial}^2$\\${kernel}\!\times\!{kernel},\ s={stride}$}};")
+            previous = f"{variant}{i-1}" if i else f"{variant}input"
+            lines.append(_connection(previous, name))
+        pool = "Spatial softmax pool" if advanced else "Global average pool"
+        head = (r"Projection $128\to128\to64$\\Unit-norm embedding" if advanced else "128 features")
+        drop = 0.15 if advanced else 0.1
+        width = 64 if advanced else 128
+        lines.extend([rf"\node[shapeLabel,fill=orange!18] ({variant}pool) at (9,{y}) {{{pool}\\{head}}};",
+                      rf"\node[shapeLabel,fill=teal!16] ({variant}head) at (13,{y}) "
+                      rf"{{${width}\to128\to20$\\ReLU, dropout {drop}\\Top two logits}};",
+                      rf"\draw[connection] ({variant}3-east) -- ({variant}pool);",
+                      rf"\draw[connection] ({variant}pool) -- ({variant}head);"])
+        if advanced:
+            lines.append(rf"\draw[connection,dashed] ({variant}pool.south) -- ++(0,-.5) node[below,font=\footnotesize] {{Contrastive loss (training)}};")
+        variants[variant] = dict(input_shape=[1,160,160], stage_shapes=shapes, strides=strides,
+            kernels=[5,5,3,3], padding=[2,2,1,1], activation="BatchNorm2d + ReLU",
+            pool=pool, embedding_dim=64 if advanced else None, classifier=[width,128,20], dropout=drop)
+    tex.write_text(_finish_tex(lines))
+    variants.update(view="classifier_overview", backend=PLOTNEURALNET_BACKEND,
+                    inference="two highest logits", loss="binary cross entropy with logits")
+    variants["contrastive"].update(training_only_loss="physics-guided contrastive",
+                                  attention_channels=[128,64,1], embedding_projection=[128,128,64])
+    _write_json(metadata, variants)
+    pdf = _compile_tex(tex, cleanup_aux=True) if compile_pdf else None
+    return ArchitectureRenderResult(tex_path=tex, pdf_path=pdf, metadata_path=metadata, backend=PLOTNEURALNET_BACKEND, metadata=variants)
