@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 import jax.numpy as jnp
 import numpy as np
+from numpy.typing import ArrayLike
 
 from dluxshera.components.detectors import GSENSE2020BSI_SPEC, HWK4123_SPEC, DetectorSpec
 from dluxshera.utils.noise import apply_observation_noise, make_subkey
@@ -19,6 +20,7 @@ __all__ = [
     "apply_pair_noise",
     "apply_pair_noise_batch",
     "apply_pair_noise_numpy",
+    "apply_photon_noise",
     "effective_noise_implementation",
     "noise_config_identity",
     "numpy_noise_provenance",
@@ -229,7 +231,108 @@ def _apply_shera_observation_noise_numpy(
     if float(np.min(clean)) > float(config.bright_threshold):
         noisy = np.sqrt(clean) * rng.standard_normal(clean.shape, dtype=np.float32) + clean
         return np.asarray(noisy, dtype=np.float32)
-    return rng.poisson(clean).astype(np.float32)
+    return _poisson_counts(clean, rng)
+
+
+def _poisson_counts(expected: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Draw exact Poisson counts for ``expected`` as ``float32``.
+
+    This is the single shared sampling primitive for the NumPy photon-noise
+    strategy and :func:`apply_photon_noise`.  It performs no validation and
+    consults no configuration; callers own the negative-value policy.
+    """
+    return rng.poisson(expected).astype(np.float32)
+
+
+def apply_photon_noise(
+    image: ArrayLike,
+    *,
+    seed: int | None = None,
+    rng: np.random.Generator | None = None,
+    negative_policy: str = "raise",
+) -> np.ndarray:
+    """Return an exact Poisson realization of expected detected-electron counts.
+
+    ``image`` is interpreted as the *expected number of detected electrons* per
+    pixel, which is how the stored SHERA ML images are interpreted under the
+    unity ``1 DN = 1 electron`` convention.  Each pixel of the result is an
+    independent draw from ``Poisson(image)``, returned in the same count-space
+    convention.  Exposure time, source flux, throughput and detector quantum
+    efficiency are already folded into the stored images, so none is supplied
+    again here.
+
+    This is photon noise only.  There is no Gaussian bright-image
+    approximation, read noise, dark current, gain, or other detector effect.
+    Use :class:`NoiseConfig` with :func:`apply_pair_noise` for that more general
+    detector-noise configuration.
+
+    Photon budgets are changed by scaling the input explicitly, e.g.
+    ``apply_photon_noise(image * factor, seed=0)``.  Scaled expected counts from
+    a count-space image describe a different exposure only if every other
+    exposure-dependent effect is unchanged.  A normalized image can be sampled
+    only after restoring its known count scale:
+    ``apply_photon_noise(normalized * count_scale, seed=0) / count_scale``.
+    Signed or difference images are not valid Poisson means and are rejected
+    (or clipped, if requested); apply noise before differencing.
+
+    Parameters
+    ----------
+    image:
+        Array-like of expected counts of any shape, including batches such as
+        ``(N, H, W)``.  Not modified.
+    seed:
+        Optional integer seed.  Draws come from a ``PCG64`` generator seeded
+        with it, so the result is reproducible for a given NumPy version.
+    rng:
+        Optional caller-owned :class:`numpy.random.Generator`.  Its state
+        advances, so repeated calls give independent realizations.  Mutually
+        exclusive with ``seed``.  With neither argument, fresh OS entropy is
+        used and the result is not reproducible.
+    negative_policy:
+        ``"raise"`` (default) raises on negative expected counts;
+        ``"clip"`` replaces them with zero before sampling.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``float32`` array of non-negative integer-valued counts with the same
+        shape as ``image``.  Zero expected counts stay exactly zero.
+
+    Raises
+    ------
+    ValueError
+        If both ``seed`` and ``rng`` are given, ``negative_policy`` is unknown,
+        ``image`` contains nonfinite values, or contains negative values under
+        ``negative_policy="raise"``.
+
+    Notes
+    -----
+    Realizations depend on the NumPy version and on the order of calls that
+    share a generator, so they are reproducible only under the same software
+    versions and call sequence.  They are not bitwise comparable to SHERA's
+    JAX reference noise stream, although they sample the same distribution.
+    """
+    if seed is not None and rng is not None:
+        raise ValueError("Pass either seed or rng, not both.")
+    if negative_policy not in {"raise", "clip"}:
+        raise ValueError("negative_policy must be 'raise' or 'clip'.")
+    if rng is not None and not isinstance(rng, np.random.Generator):
+        raise TypeError("rng must be a numpy.random.Generator.")
+    expected = np.asarray(image, dtype=np.float32)
+    if not np.all(np.isfinite(expected)):
+        raise ValueError("Expected counts must be finite.")
+    if negative_policy == "clip":
+        expected = np.maximum(expected, 0.0)
+    elif np.any(expected < 0.0):
+        raise ValueError(
+            "Expected counts must be non-negative; use negative_policy='clip' "
+            "intentionally. Signed or difference images cannot be Poisson means."
+        )
+    if rng is None:
+        rng = _numpy_generator(seed) if seed is not None else np.random.Generator(
+            np.random.PCG64()
+        )
+    return np.asarray(_poisson_counts(expected, rng), dtype=np.float32)
 
 
 def numpy_supports(config: NoiseConfig) -> bool:

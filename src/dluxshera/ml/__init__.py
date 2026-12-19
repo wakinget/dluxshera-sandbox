@@ -39,7 +39,14 @@ from .metrics import (
     metrics_by_group,
     transform_z_to_physical,
 )
-from .noise import NoiseConfig, apply_pair_noise, noise_config_identity, pair_noise_side_seeds
+from .noise import (
+    NoiseConfig,
+    apply_pair_noise,
+    apply_pair_noise_numpy,
+    apply_photon_noise,
+    noise_config_identity,
+    pair_noise_side_seeds,
+)
 from .noisy_eval import (
     NOISY_EVAL_RECIPE_SCHEMA_VERSION,
     load_noisy_eval_recipe,
@@ -121,6 +128,8 @@ __all__ = [
     "SplitRegistry",
     "SlurmProfile",
     "apply_pair_noise",
+    "apply_pair_noise_numpy",
+    "apply_photon_noise",
     "artifact_lock_content_sha256",
     "build_artifact_lock",
     "build_sbatch_command",
